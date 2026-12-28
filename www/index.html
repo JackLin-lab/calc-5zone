@@ -1,0 +1,1034 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="計算機">
+<meta name="theme-color" content="#080c14">
+<title>五區計算機</title>
+<!-- Fonts: try Google, fall back gracefully offline -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* ══════════════════════════════════════════
+   CSS TOKENS
+══════════════════════════════════════════ */
+:root {
+  --bg:            #080c14;
+  --zone-idle:     #0d1220;
+  --zone-active:   #0e1c30;
+  --zone-glow:     rgba(56,189,248,0.11);
+  --border-idle:   #1a2535;
+  --border-active: #38bdf8;
+  --label-idle:    #263545;
+  --label-active:  #38bdf8;
+
+  /* Expression row — secondary but readable */
+  --expr-color:    #bfe3f7;
+
+  /* Result row — big, vivid */
+  --result-idle:   #5eeaa0;      /* brighter green, clearly visible when not selected */
+  --result-active: #7dffc0;      /* bright mint when selected */
+
+  /* Thousand-separator comma: warm amber to contrast with decimal dot */
+  --comma-color:   #ffc14d;
+  /* Decimal dot: white-ish, clearly different from comma */
+  --dot-color:     #ffffff;
+
+  /* Buttons */
+  --btn-num:       #111827;
+  --btn-rim:       rgba(255,255,255,0.05);
+  --btn-op-bg:     #091f12;
+  --btn-op:        #7cf0aa;
+  --btn-clear-bg:  #1c0808;
+  --btn-clear:     #ffa3a3;
+  --btn-del-bg:    #120b22;
+  --btn-del:       #dcb0ff;
+  --btn-spec-bg:   #071520;
+  --btn-spec:      #7ddcff;
+  --btn-sign-bg:   #0c1522;
+  --btn-sign:      #b3d4ee;
+
+  --font-mono: 'Share Tech Mono', monospace;
+  --font-ui:   'Rajdhani', sans-serif;
+
+  /* Note (備註) row */
+  --note-color:    #ffc470;   /* orange-amber, brightened */
+  --note-ph:       #c98f4a;   /* placeholder dimmer, but still readable */
+
+  /* Date bar */
+  --date-color:    #ff7a7a;   /* bright red, softened up for readability */
+
+  /* Sigma (sum) overlay */
+  --sigma-color:   #ff3b30;
+
+  /* Per-zone font sizes — updated by JS */
+  --fs-result-0: 22px;
+  --fs-result-1: 22px;
+  --fs-result-2: 22px;
+  --fs-result-3: 22px;
+  --fs-result-4: 22px;
+  --fs-expr-0:   14px;
+  --fs-expr-1:   14px;
+  --fs-expr-2:   14px;
+  --fs-expr-3:   14px;
+  --fs-expr-4:   14px;
+}
+
+/* ── Reset ── */
+*, *::before, *::after {
+  box-sizing: border-box; margin: 0; padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+html, body {
+  width: 100%; height: 100%;
+  background: var(--bg);
+  overflow: hidden;
+  touch-action: manipulation;
+}
+
+/* ══════════════════════════════════════════
+   APP SHELL — 62% display / 38% keypad
+══════════════════════════════════════════ */
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  padding: 5px 6px calc(5px + env(safe-area-inset-bottom, 0px));
+  gap: 5px;
+}
+
+/* ── Display area: 62% ── */
+#zones {
+  flex: 0 0 62%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+/* ── Sigma (Σ) sum overlay — sits on the boundary between zone 4 & 5 ── */
+#sigma-display {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 80%;
+  transform: translateY(-50%) scale(0.9);
+  z-index: 20;
+  text-align: center;
+  pointer-events: none;
+  font-family: var(--font-mono);
+  font-weight: bold;
+  font-size: clamp(16px, 5.5vw, 26px);
+  color: var(--sigma-color);
+  letter-spacing: 1px;
+  text-shadow: 0 0 10px rgba(255,59,48,0.75), 0 0 2px rgba(255,59,48,0.9);
+  opacity: 0;
+  transition: opacity .18s ease, transform .18s ease;
+}
+#sigma-display.show {
+  opacity: 1;
+  transform: translateY(-50%) scale(1);
+}
+#sigma-display .sigma-tag {
+  font-size: 0.7em;
+  opacity: 0.85;
+  margin-right: 4px;
+}
+
+/* ── Keypad area: remaining ~38% ── */
+#keypad-wrap {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ── Date bar at top ── */
+#date-bar {
+  flex: 0 0 auto;
+  text-align: right;
+  padding: 0 8px 1px 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--date-color);
+  letter-spacing: 1px;
+  line-height: 1;
+  text-shadow: 0 0 6px rgba(255,60,60,0.6);
+}
+
+/* ══════════════════════════════════════════
+   DISPLAY ZONES
+══════════════════════════════════════════ */
+.zone {
+  flex: 1 1 0;
+  border-radius: 12px;
+  border: 1.5px solid var(--border-idle);
+  background: var(--zone-idle);
+  padding: 3px 14px 4px 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  cursor: pointer;
+  position: relative;
+  overflow: hidden;
+  transition: background .22s, border-color .22s, box-shadow .22s, flex-grow .25s ease;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* scanline texture */
+.zone::after {
+  content: '';
+  position: absolute; inset: 0;
+  background: repeating-linear-gradient(
+    0deg, transparent, transparent 3px,
+    rgba(255,255,255,.01) 3px, rgba(255,255,255,.01) 4px
+  );
+  pointer-events: none;
+  z-index: 0;
+}
+
+.zone.active {
+  flex-grow: 3.4;              /* selected zone gets ~3.4x the height */
+  background: var(--zone-active);
+  border-color: var(--border-active);
+  box-shadow:
+    0 0 0 1px var(--zone-glow),
+    inset 0 0 28px var(--zone-glow),
+    0 3px 18px rgba(0,0,0,.55);
+}
+
+/* ── Zone inner layout: note(1) + expr-area(3) ── */
+.zone-inner {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  position: relative;
+  z-index: 1;
+}
+
+/* 備註 row — 1 part */
+.zone-note {
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-family: var(--font-mono);
+  color: var(--note-color);
+  background: transparent;
+  border: none;
+  border-bottom: 1px dashed rgba(245,160,51,0.25);
+  outline: none;
+  padding: 1px 0;
+  width: 100%;
+  resize: none;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  caret-color: var(--note-color);
+  line-height: 1.3;
+  cursor: text;
+  /* Override parent user-select:none so text is editable */
+  user-select: text;
+  -webkit-user-select: text;
+  pointer-events: auto;
+  /* Height = 1 line of expr font */
+  height: 1.4em;
+}
+
+.zone.active .zone-note { font-size: 20px; }
+.zone-note::placeholder { color: var(--note-ph); }
+
+/* expr+result wrapper — 3 parts */
+.zone-calc {
+  flex: 3 1 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ── Expression row ── */
+.zone-expr {
+  font-family: var(--font-mono);
+  color: var(--expr-color);
+  text-align: right;
+  line-height: 1.35;
+  margin-bottom: 2px;
+  flex: 0 0 auto;
+  overflow: hidden;
+  position: relative; z-index: 1;
+  transition: font-size .15s;
+  /* compact (not selected): a single line, "…" if too long */
+  height: 1.35em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* selected zone: always reserve exactly 2 lines */
+.zone.active .zone-expr {
+  height: calc(2 * 1.35em);
+  white-space: normal;
+  word-break: break-all;
+  text-overflow: clip;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+#zone-0 .zone-expr { font-size: var(--fs-expr-0); }
+#zone-1 .zone-expr { font-size: var(--fs-expr-1); }
+#zone-2 .zone-expr { font-size: var(--fs-expr-2); }
+#zone-3 .zone-expr { font-size: var(--fs-expr-3); }
+#zone-4 .zone-expr { font-size: var(--fs-expr-4); }
+
+/* ── Result row ──
+   Uses inline <span> tags for comma vs dot coloring,
+   so we allow html here (set via innerHTML).
+   The overall element is a div.
+── */
+.zone-result {
+  font-family: var(--font-mono);
+  color: var(--result-idle);
+  text-align: right;
+  font-weight: bold;
+  line-height: 1.1;
+  letter-spacing: 1px;
+  transition: color .22s, font-size .15s;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  position: relative; z-index: 1;
+  flex-shrink: 1;
+}
+.zone.active .zone-result { color: var(--result-active); }
+#zone-0 .zone-result { font-size: var(--fs-result-0); }
+#zone-1 .zone-result { font-size: var(--fs-result-1); }
+#zone-2 .zone-result { font-size: var(--fs-result-2); }
+#zone-3 .zone-result { font-size: var(--fs-result-3); }
+#zone-4 .zone-result { font-size: var(--fs-result-4); }
+
+/* Colored spans inside result */
+.comma {
+  /* Warm amber — clearly distinguishable from decimal dot */
+  color: var(--comma-color);
+  /* slightly smaller and raised: comma is a grouping helper */
+  font-size: 0.72em;
+  vertical-align: 0.15em;
+  letter-spacing: 0;
+  font-weight: normal;
+}
+.dot {
+  /* Bright white — clearly a decimal point */
+  color: var(--dot-color);
+  font-size: 1em;
+  letter-spacing: 0;
+}
+
+/* ── Animations ── */
+@keyframes shake {
+  0%,100%{transform:translateX(0)}
+  15%{transform:translateX(-8px)} 30%{transform:translateX(8px)}
+  50%{transform:translateX(-5px)} 70%{transform:translateX(5px)}
+  85%{transform:translateX(-2px)}
+}
+.shake { animation: shake .38s cubic-bezier(.36,.07,.19,.97); }
+
+@keyframes flashResult {
+  0%{opacity:1} 25%{opacity:.2} 100%{opacity:1}
+}
+.flash-result { animation: flashResult .28s ease; }
+
+/* ══════════════════════════════════════════
+   KEYPAD  — exactly 50% of screen height
+   Row 1 = 5 buttons (C, Σ, (), %, DEL)
+   Rows 2–5 = 4×4 grid of digits/operators
+   Row heights all match (flex-weighted so every
+   button ends up the same size as before)
+══════════════════════════════════════════ */
+#keypad {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+#keypad-row1 {
+  flex: 1 1 0;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+  min-height: 0;
+}
+
+#keypad-grid {
+  flex: 4 1 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  grid-template-rows: repeat(4, 1fr);
+  gap: 8px;
+  min-height: 0;
+}
+
+/* Each button fills its cell; aspect-ratio:1 via min() trick for circles */
+.btn {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  border: none;
+  background: var(--btn-num);
+  color: #e2edfb;
+  /* Slightly smaller than before since keypad area is reduced */
+  font-size: clamp(16px, 7.5vw, 40px);
+  font-family: var(--font-mono);
+  font-weight: 400;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  overflow: hidden;
+  box-shadow:
+    0 3px 10px rgba(0,0,0,.55),
+    inset 0 1px 0 var(--btn-rim),
+    inset 0 -1px 0 rgba(0,0,0,.3);
+  transition: transform .08s, filter .08s, box-shadow .08s;
+  user-select: none;
+  -webkit-user-select: none;
+  /* keep square for circle shape */
+  aspect-ratio: 1;
+}
+.btn:active {
+  transform: scale(0.86);
+  filter: brightness(1.35);
+  box-shadow: 0 1px 4px rgba(0,0,0,.4), inset 0 2px 8px rgba(0,0,0,.4);
+}
+
+/* variants */
+.btn-clear { background: var(--btn-clear-bg); color: var(--btn-clear); }
+.btn-del   {
+  background: var(--btn-del-bg); color: var(--btn-del);
+  font-size: clamp(14px, 6vw, 32px);
+}
+.btn-paren {
+  background: var(--btn-spec-bg); color: var(--btn-spec);
+  font-size: clamp(12px, 5.5vw, 28px);
+}
+.btn-pct   { background: var(--btn-spec-bg); color: var(--btn-spec); }
+.btn-op    { background: var(--btn-op-bg);   color: var(--btn-op); }
+.btn-sign  {
+  background: var(--btn-sign-bg); color: var(--btn-sign);
+  font-size: clamp(11px, 4.5vw, 24px);
+}
+.btn-dot   { color: #f5f9ff; }
+.btn-sigma { background: var(--btn-spec-bg); color: var(--sigma-color); }
+.btn-sigma.on {
+  filter: brightness(1.25);
+  box-shadow:
+    0 0 0 2px var(--sigma-color),
+    0 3px 10px rgba(0,0,0,.55),
+    inset 0 1px 0 var(--btn-rim);
+}
+
+/* Ripple */
+.rip {
+  position: absolute;
+  border-radius: 50%;
+  background: rgba(255,255,255,.2);
+  transform: scale(0);
+  animation: ripAnim .5s ease-out forwards;
+  pointer-events: none;
+}
+@keyframes ripAnim { to { transform: scale(5); opacity: 0; } }
+
+/* ── Top bar (date only) ── */
+#top-bar{flex:0 0 auto;display:flex;align-items:center;justify-content:flex-end;padding:0 2px 1px 2px}
+#top-bar #date-bar{padding:0 6px 0 0}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ── Date bar ── -->
+  <div id="top-bar">
+    <div id="date-bar"></div>
+  </div>
+
+  <!-- ── Top 62%: 5 Display Zones ── -->
+  <div id="zones">
+    <div class="zone active" id="zone-0">
+      <div class="zone-inner">
+        <input class="zone-note" id="note-0" type="text" placeholder="備註①" maxlength="40">
+        <div class="zone-calc">
+          <div class="zone-expr"   id="expr-0">0</div>
+          <div class="zone-result" id="result-0">0</div>
+        </div>
+      </div>
+    </div>
+    <div class="zone" id="zone-1">
+      <div class="zone-inner">
+        <input class="zone-note" id="note-1" type="text" placeholder="備註②" maxlength="40">
+        <div class="zone-calc">
+          <div class="zone-expr"   id="expr-1">0</div>
+          <div class="zone-result" id="result-1">0</div>
+        </div>
+      </div>
+    </div>
+    <div class="zone" id="zone-2">
+      <div class="zone-inner">
+        <input class="zone-note" id="note-2" type="text" placeholder="備註③" maxlength="40">
+        <div class="zone-calc">
+          <div class="zone-expr"   id="expr-2">0</div>
+          <div class="zone-result" id="result-2">0</div>
+        </div>
+      </div>
+    </div>
+    <div class="zone" id="zone-3">
+      <div class="zone-inner">
+        <input class="zone-note" id="note-3" type="text" placeholder="備註④" maxlength="40">
+        <div class="zone-calc">
+          <div class="zone-expr"   id="expr-3">0</div>
+          <div class="zone-result" id="result-3">0</div>
+        </div>
+      </div>
+    </div>
+    <div class="zone" id="zone-4">
+      <div class="zone-inner">
+        <input class="zone-note" id="note-4" type="text" placeholder="備註⑤" maxlength="40">
+        <div class="zone-calc">
+          <div class="zone-expr"   id="expr-4">0</div>
+          <div class="zone-result" id="result-4">0</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Σ sum overlay, floats between zone 4 (index 3) and zone 5 (index 4) -->
+    <div id="sigma-display"></div>
+  </div>
+
+  <!-- ── Bottom 50%: Keypad (no = row) ── -->
+  <div id="keypad-wrap">
+    <div id="keypad">
+      <!-- Row 1: functions (5 buttons) -->
+      <div id="keypad-row1">
+        <button class="btn btn-clear" data-val="C">C</button>
+        <button class="btn btn-sigma" id="btn-sigma" data-val="SIGMA">Σ</button>
+        <button class="btn btn-paren" data-val="()">( )</button>
+        <button class="btn btn-pct"   data-val="%">%</button>
+        <button class="btn btn-del"   data-val="DEL">⌫</button>
+      </div>
+      <!-- Rows 2–5: digits & operators (4×4 grid) -->
+      <div id="keypad-grid">
+        <button class="btn" data-val="7">7</button>
+        <button class="btn" data-val="8">8</button>
+        <button class="btn" data-val="9">9</button>
+        <button class="btn btn-op" data-val="÷">÷</button>
+        <button class="btn" data-val="4">4</button>
+        <button class="btn" data-val="5">5</button>
+        <button class="btn" data-val="6">6</button>
+        <button class="btn btn-op" data-val="×">×</button>
+        <button class="btn" data-val="1">1</button>
+        <button class="btn" data-val="2">2</button>
+        <button class="btn" data-val="3">3</button>
+        <button class="btn btn-op" data-val="−">−</button>
+        <button class="btn btn-sign" data-val="+/-">+/−</button>
+        <button class="btn" data-val="0">0</button>
+        <button class="btn btn-dot" data-val=".">.</button>
+        <button class="btn btn-op"  data-val="+">+</button>
+      </div>
+    </div>
+  </div>
+
+</div><!-- #app -->
+
+<script>
+'use strict';
+
+/* ══════════════════════════════
+   AUDIO
+══════════════════════════════ */
+const AC = new (window.AudioContext || window.webkitAudioContext)();
+const wakeAC = () => { if (AC.state === 'suspended') AC.resume(); };
+document.addEventListener('touchstart', wakeAC, { once: true, passive: true });
+document.addEventListener('click',      wakeAC, { once: true });
+
+function tone(freq, type, dur, vol, delay = 0) {
+  try {
+    const o = AC.createOscillator(), g = AC.createGain();
+    o.connect(g); g.connect(AC.destination);
+    o.type = type; o.frequency.value = freq;
+    const t = AC.currentTime + delay;
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.009);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.start(t); o.stop(t + dur + 0.02);
+  } catch(e) {}
+}
+
+const SND = {
+  num:   () => tone(680, 'sine',     0.055, 0.09),
+  op:    () => tone(400, 'triangle', 0.09,  0.10),
+  del:   () => tone(280, 'square',   0.055, 0.07),
+  clear: () => { tone(220,'sawtooth',0.08,0.09); tone(175,'sawtooth',0.13,0.07,0.06); },
+  sel:   () => tone(900, 'sine',     0.06,  0.08),
+  err:   () => { tone(155,'sawtooth',0.10,0.12); tone(125,'sawtooth',0.16,0.10,0.09); },
+  eq:    () => { [[523,0],[659,.08],[784,.16],[1047,.27]].forEach(([f,d])=>tone(f,'sine',0.16,0.12,d)); }
+};
+
+/* ══════════════════════════════
+   NUMBER FORMATTING
+   — commas are amber <span class="comma">
+   — decimal dot is white <span class="dot">
+   Returns HTML string for innerHTML
+══════════════════════════════ */
+function markupNumber(str) {
+  // str is a plain number string like "-1234567.89" or "1.23e+10"
+  // Split at decimal dot
+  const parts = str.split('.');
+  let intPart = parts[0];
+  const decPart = parts[1]; // may be undefined
+
+  // Add amber comma separators to integer part
+  // Walk from right, insert every 3 digits
+  let marked = '';
+  const neg = intPart.startsWith('-');
+  const digits = neg ? intPart.slice(1) : intPart;
+  let count = 0;
+  for (let i = digits.length - 1; i >= 0; i--) {
+    if (count > 0 && count % 3 === 0) {
+      marked = '<span class="comma">,</span>' + marked;
+    }
+    marked = digits[i] + marked;
+    count++;
+  }
+  if (neg) marked = '−' + marked;
+
+  let result = marked;
+  if (decPart !== undefined) {
+    result += '<span class="dot">.</span>' + decPart;
+  }
+  return result;
+}
+
+function fmtNumberHTML(v) {
+  if (!isFinite(v)) return v > 0 ? '∞' : '−∞';
+  let s;
+  if (Math.abs(v) >= 1e15 || (Math.abs(v) !== 0 && Math.abs(v) < 1e-9)) {
+    s = v.toExponential(5);
+    // For exponential, just return plain (rare case, no comma markup)
+    return s;
+  }
+  // Round to 5 decimal places, strip trailing zeros
+  const rounded = +v.toFixed(5);
+  s = rounded.toString();
+  return markupNumber(s);
+}
+
+// Plain text version (for font-size calculation using textContent length)
+function fmtNumberPlain(v) {
+  if (!isFinite(v)) return v > 0 ? '∞' : '−∞';
+  if (Math.abs(v) >= 1e15 || (Math.abs(v) !== 0 && Math.abs(v) < 1e-9))
+    return v.toExponential(5);
+  const rounded = +v.toFixed(5);
+  let s = rounded.toString();
+  // Add commas for length estimation
+  const parts = s.split('.');
+  parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return parts.join('.');
+}
+
+// Format expression line (plain text, smaller, dimmer)
+function fmtExprPlain(expr) {
+  if (!expr) return '0';
+  return expr.replace(/\d+(?:\.\d+)?/g, m => {
+    const parts = m.split('.');
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return parts.join('.');
+  });
+}
+
+/* ══════════════════════════════
+   FONT SCALING
+   Selected zone: large (expr 2 lines); others: compact
+   Monospace char ≈ 0.61 × fontSize
+══════════════════════════════ */
+/* selected zone: big (32 / 26 px), expr always 2 lines */
+const ACT_E = 32, ACT_R = 26, MIN_E = 10, MIN_R = 11;
+/* not-selected zones: compact, 1 line each */
+const CMP_E = 14, CMP_R = 22, CMP_MIN_E = 9, CMP_MIN_R = 10;
+const CHAR_RATIO = 0.62;
+const EXPR_LH = 1.35;            /* must match .zone-expr line-height */
+
+function fitFontSize(text, base, min, availW) {
+  const len = text.length || 1;
+  const ideal = availW / (len * CHAR_RATIO);
+  return Math.round(Math.max(min, Math.min(base, ideal)) * 10) / 10;
+}
+
+function updateFontSizes(idx) {
+  const zoneEl = document.getElementById('zone-' + idx);
+  const calcEl = zoneEl.querySelector('.zone-calc');
+  const resEl  = document.getElementById('result-' + idx);
+  const exprEl = document.getElementById('expr-'   + idx);
+
+  const w     = zoneEl.clientWidth - 28;
+  const calcH = calcEl ? calcEl.clientHeight : 60;
+  if (w <= 0 || calcH <= 0) return;
+
+  const resText  = resEl.textContent  || '0';
+  const exprText = exprEl.textContent || '0';
+  const rsByW = fitFontSize(resText, zoneEl.classList.contains('active') ? ACT_R : CMP_R,
+                            zoneEl.classList.contains('active') ? MIN_R : CMP_MIN_R, w);
+  let es, rs;
+
+  if (zoneEl.classList.contains('active')) {
+    /* ── selected zone: expr starts big with 2 lines reserved; shrinks
+          only when the text no longer fits in 2 lines ── */
+    const need = Math.max(1, exprText.length);
+    const linesAt = f => Math.ceil(need / Math.max(1, Math.floor(w / (f * CHAR_RATIO))));
+    es = ACT_E;
+    while (es > MIN_E && linesAt(es) > 2) es -= 0.5;
+
+    const boxH = f => 2 * f * EXPR_LH + 2;
+    const wantR = Math.min(rsByW, ACT_R);
+    if (calcH - boxH(es) < wantR * 1.15) {            /* too tight: expr gives way first */
+      const esFit = (calcH - wantR * 1.15 - 2) / (2 * EXPR_LH);
+      es = Math.max(MIN_E, Math.min(es, esFit));
+    }
+    rs = Math.max(MIN_R, Math.min(rsByW, (calcH - boxH(es)) / 1.15));
+  } else {
+    /* ── compact zone: 1 expr line + result line.
+          Height is split 40 % expr / 60 % result so both stay readable
+          on short screens ── */
+    const room = Math.max(10, calcH - 2);
+    const esMax = Math.min(CMP_E, (room * 0.40) / EXPR_LH);
+    const rsMax = Math.min(CMP_R, (room * 0.60) / 1.15);
+    es = fitFontSize(exprText, esMax, CMP_MIN_E, w);
+    rs = Math.max(CMP_MIN_R, Math.min(rsByW, rsMax));
+  }
+  rs = Math.round(rs * 10) / 10;
+  es = Math.round(es * 10) / 10;
+
+  const root = document.documentElement;
+  root.style.setProperty(`--fs-result-${idx}`, rs + 'px');
+  root.style.setProperty(`--fs-expr-${idx}`,   es + 'px');
+}
+
+function updateAllFonts() { [0,1,2,3,4].forEach(updateFontSizes); positionSigma(); }
+
+/* Σ label sits on the boundary between zone 4 and zone 5, wherever it is now */
+function positionSigma() {
+  const el = document.getElementById('sigma-display');
+  const a = document.getElementById('zone-3'), b = document.getElementById('zone-4');
+  if (!el || !a || !b) return;
+  el.style.top = ((a.offsetTop + a.offsetHeight + b.offsetTop) / 2) + 'px';
+}
+
+/* ══════════════════════════════
+   STATE
+══════════════════════════════ */
+const STATE = [
+  { expr: '', parens: 0, lastWasEq: false },
+  { expr: '', parens: 0, lastWasEq: false },
+  { expr: '', parens: 0, lastWasEq: false },
+  { expr: '', parens: 0, lastWasEq: false },
+  { expr: '', parens: 0, lastWasEq: false },
+];
+let active = 0;
+let sigmaOn = false;
+
+/* ══════════════════════════════
+   ZONE SELECTION
+══════════════════════════════ */
+function switchZone(i) {
+  if (active === i) return;
+  document.getElementById('zone-' + active).classList.remove('active');
+  active = i;
+  document.getElementById('zone-' + i).classList.add('active');
+  SND.sel(); wakeAC();
+  updateAllFonts();                       /* sizes now (zone is still growing) */
+}
+
+/* ...and again once the grow/shrink animation has finished */
+document.getElementById('zones').addEventListener('transitionend', e => {
+  if (e.propertyName === 'flex-grow') updateAllFonts();
+});
+
+document.querySelectorAll('.zone').forEach((el, i) => {
+  // Use click (not pointerdown) so input elements can still receive
+  // their native focus/click handling without being intercepted
+  el.addEventListener('click', e => {
+    // Always switch zone — note inputs handle their own focus
+    switchZone(i);
+  });
+});
+
+// Note inputs: switch zone on focus (handles both tap and click)
+// Do NOT stopPropagation — let Android Chrome handle focus natively
+document.querySelectorAll('.zone-note').forEach((inp, i) => {
+  inp.addEventListener('focus', () => switchZone(i));
+});
+
+/* ══════════════════════════════
+   LIVE EVAL
+══════════════════════════════ */
+function evalLive(expr) {
+  try {
+    const raw = expr
+      .replace(/÷/g,'/').replace(/×/g,'*').replace(/−/g,'-')
+      .replace(/(\d+(?:\.\d+)?)%/g,'($1/100)');
+    if (!/[\d).]$/.test(raw)) return null;
+    // eslint-disable-next-line no-new-func
+    const v = Function('"use strict";return('+raw+')')();
+    return isFinite(v) ? v : null;
+  } catch { return null; }
+}
+
+/* ══════════════════════════════
+   RENDER
+══════════════════════════════ */
+function render(idx, flashRes = false) {
+  const z      = STATE[idx];
+  const exprEl = document.getElementById('expr-'   + idx);
+  const resEl  = document.getElementById('result-' + idx);
+
+  // Expression line (plain text)
+  exprEl.textContent = z.expr ? fmtExprPlain(z.expr) : '0';
+
+  // Result line (HTML with colored commas/dots)
+  if (!z.expr) {
+    resEl.innerHTML = '0';
+  } else {
+    const v = evalLive(z.expr);
+    if (v !== null) {
+      resEl.innerHTML = fmtNumberHTML(v);
+    } else {
+      resEl.textContent = '…';
+    }
+  }
+
+  if (flashRes) {
+    resEl.classList.remove('flash-result');
+    void resEl.offsetWidth;
+    resEl.classList.add('flash-result');
+    resEl.addEventListener('animationend', () => resEl.classList.remove('flash-result'), { once: true });
+  }
+
+  updateFontSizes(idx);
+
+  if (sigmaOn) updateSigmaDisplay();
+}
+
+/* ══════════════════════════════
+   SIGMA (Σ) — sum of all 5 zones
+══════════════════════════════ */
+function sigmaSum() {
+  return STATE.reduce((sum, z) => {
+    const v = z.expr ? evalLive(z.expr) : 0;
+    return sum + (v === null || !isFinite(v) ? 0 : v);
+  }, 0);
+}
+
+function updateSigmaDisplay() {
+  const el = document.getElementById('sigma-display');
+  if (!sigmaOn) { el.classList.remove('show'); el.textContent = ''; return; }
+  const total = +sigmaSum().toFixed(5);
+  el.innerHTML = '<span class="sigma-tag">Σ</span>' + fmtNumberPlain(total);
+  el.classList.add('show');
+}
+
+function toggleSigma() {
+  sigmaOn = !sigmaOn;
+  document.getElementById('btn-sigma').classList.toggle('on', sigmaOn);
+  SND.sel();
+  updateSigmaDisplay();
+}
+
+/* ══════════════════════════════
+   INPUT LOGIC
+══════════════════════════════ */
+const ISOP  = c => /[+−×÷]/.test(c);
+const ISEND = c => /[\d).]/.test(c) || c === '%';
+
+function press(val) {
+  wakeAC();
+  const z    = STATE[active];
+  const last = () => z.expr.slice(-1);
+
+  switch (val) {
+
+    case 'C':
+      SND.clear();
+      z.expr = ''; z.parens = 0; z.lastWasEq = false;
+      break;
+
+    case 'DEL':
+      SND.del();
+      if (!z.expr) return;
+      { const ch = last();
+        if (ch === '(') z.parens = Math.max(0, z.parens - 1);
+        if (ch === ')') z.parens++;
+        z.expr = z.expr.slice(0, -1);
+        z.lastWasEq = false; }
+      break;
+
+    case '=': {
+      SND.eq();
+      if (!z.expr) return;
+      while (z.parens > 0) { z.expr += ')'; z.parens--; }
+      const raw = z.expr
+        .replace(/÷/g,'/').replace(/×/g,'*').replace(/−/g,'-')
+        .replace(/(\d+(?:\.\d+)?)%/g,'($1/100)');
+      let val2;
+      try {
+        // eslint-disable-next-line no-new-func
+        val2 = Function('"use strict";return('+raw+')')();
+        if (!isFinite(val2)) throw 0;
+      } catch {
+        SND.err();
+        const el = document.getElementById('zone-' + active);
+        el.classList.add('shake');
+        el.addEventListener('animationend', ()=>el.classList.remove('shake'), { once:true });
+        document.getElementById('result-'+active).textContent = '錯誤';
+        z.expr=''; z.parens=0; z.lastWasEq=false;
+        updateFontSizes(active);
+        return;
+      }
+      z.expr = (+val2.toFixed(5)).toString();
+      z.parens = 0; z.lastWasEq = true;
+      render(active, true);
+      return;
+    }
+
+    case '+/-':
+      SND.num();
+      if (!z.expr) { z.expr = '-'; break; }
+      { const m = z.expr.match(/^(.*?)([-]?)(\d+(?:\.\d+)?)$/);
+        if (m) z.expr = m[1] + (m[2] ? '' : '-') + m[3];
+        z.lastWasEq = false; }
+      break;
+
+    case '%':
+      SND.op();
+      if (z.expr && /[\d.]/.test(last())) { z.expr += '%'; z.lastWasEq = false; }
+      break;
+
+    case '()':
+      SND.op();
+      z.lastWasEq = false;
+      if (!z.expr || ISOP(last()) || last()==='(') { z.expr += '('; z.parens++; }
+      else if (z.parens > 0 && ISEND(last()))       { z.expr += ')'; z.parens--; }
+      else                                           { z.expr += '('; z.parens++; }
+      break;
+
+    case '+': case '−': case '×': case '÷':
+      SND.op();
+      if (!z.expr) { if (val==='−') { z.expr='−'; z.lastWasEq=false; } return; }
+      z.lastWasEq = false;
+      if (ISOP(last()))      z.expr = z.expr.slice(0,-1) + val;
+      else if (ISEND(last())) z.expr += val;
+      break;
+
+    case '.':
+      SND.num();
+      z.lastWasEq = false;
+      { const seg = z.expr.split(/[+\-−×÷()]/).pop() || '';
+        if (seg.includes('.')) return;
+        if (!z.expr || ISOP(last()) || last()==='(') z.expr += '0';
+        z.expr += '.'; }
+      break;
+
+    default: { // digits 0–9
+      SND.num();
+      if (z.lastWasEq) { z.expr=val; z.parens=0; z.lastWasEq=false; break; }
+      if (!z.expr)                        z.expr = val;
+      else if (z.expr==='0'||z.expr==='-0')
+        z.expr = (z.expr==='-0'?'-':'') + val;
+      else if (last() === '%')            z.expr += '×' + val; // 50%×3
+      else z.expr += val;
+      z.lastWasEq = false;
+      break;
+    }
+  }
+  render(active);
+}
+
+/* ══════════════════════════════
+   RIPPLE
+══════════════════════════════ */
+function ripple(btn) {
+  const r = document.createElement('span');
+  r.className = 'rip';
+  const s = Math.max(btn.offsetWidth, btn.offsetHeight);
+  r.style.cssText = `width:${s}px;height:${s}px;`
+    + `left:${btn.offsetWidth/2-s/2}px;top:${btn.offsetHeight/2-s/2}px`;
+  btn.appendChild(r);
+  r.addEventListener('animationend', () => r.remove(), { once: true });
+}
+
+/* ══════════════════════════════
+   WIRE KEYPAD
+   — blocked entirely when a note input is focused
+══════════════════════════════ */
+let noteActive = false;   // true when any zone-note has focus
+
+document.querySelectorAll('.zone-note').forEach(inp => {
+  inp.addEventListener('focus',  () => { noteActive = true;  });
+  inp.addEventListener('blur',   () => { noteActive = false; });
+});
+
+document.querySelectorAll('#keypad .btn').forEach(btn => {
+  btn.addEventListener('click', e => {
+    e.stopPropagation();
+    if (noteActive) return;   // ← ignore keypad while editing note
+    ripple(btn);
+    if (btn.dataset.val === 'SIGMA') { toggleSigma(); return; }
+    press(btn.dataset.val);
+  });
+});
+
+/* ══════════════════════════════
+   KEYBOARD (desktop/debug)
+   — also blocked when note is focused
+══════════════════════════════ */
+const KMAP = { Enter:'=', Backspace:'DEL', Escape:'C', '*':'×', '/':'÷', '-':'−' };
+document.addEventListener('keydown', e => {
+  if (noteActive) return;   // ← let browser handle note input normally
+  const v = KMAP[e.key] || (/^[0-9+.%]$/.test(e.key) ? e.key : null);
+  if (v) { e.preventDefault(); press(v); }
+  if (e.altKey && ['1','2','3','4','5'].includes(e.key))
+    document.getElementById('zone-'+(+e.key-1)).click();
+});
+
+/* ══════════════════════════════
+   RESIZE
+══════════════════════════════ */
+window.addEventListener('resize', updateAllFonts);
+
+/* ══════════════════════════════
+   DATE BAR
+══════════════════════════════ */
+(function() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  document.getElementById('date-bar').textContent = `${y}年${m}月${d}日`;
+})();
+
+/* ══════════════════════════════
+   INIT
+══════════════════════════════ */
+[0,1,2,3,4].forEach(i => render(i));
+updateAllFonts();
+
+</script>
+</body>
+</html>
